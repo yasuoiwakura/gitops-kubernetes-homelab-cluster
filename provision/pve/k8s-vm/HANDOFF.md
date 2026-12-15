@@ -1,5 +1,7 @@
 # Handoff: Kubernetes VM Provisioning on Proxmox VE
 
+> Historical handoff. Current usage and configuration are in `README.md`.
+
 ## Project Status: FUNCTIONAL (but needs optimization)
 
 The script `create-k8s-vm.sh` successfully creates Kubernetes VMs on both LVM and ZFS storage. SSH root login works. Cloud-init vendor-data is correctly applied.
@@ -102,18 +104,18 @@ General rule: never rely on `$HOME` inside cloud-init `runcmd`; set `KUBECONFIG`
 ## RECENT ADDITIONS (not yet provisioned/tested)
 
 - `k8s-cloud-init.yaml`: installs Helm via the official `get-helm-3` script (same as LXC path)
-- `K8S_CONVENIENCE=true` in `lain.conf`: `k` alias, kubectl/helm completion, `kubectx`/`kubens`
+- `K8S_CONVENIENCE=true` in `default.conf`: `k` alias, kubectl/helm completion, `kubectx`/`kubens`
   (installed via apt, appended to `/root/.bashrc`)
-- `PROVISION_STATUS=true` in `lain.conf`: `provision-status --short` shows step/elapsed
+- `PROVISION_STATUS=true` in `default.conf`: `provision-status --short` shows step/elapsed
   and git source on SSH login; `provision-status --benchmark` shows the per-step timings.
   Data: `/var/lib/provisioning/start.env` (immutable) and `state.env` (mutable copy)
-- `ARGOCD_ENABLED=true` in `lain.conf`: installs ArgoCD (chart `10.11.6` / ArgoCD 3.5.6),
-  registers the repo with a deploy key and applies `argocd/root.k8s-lain.yaml`
-- `GATEWAY_ENABLED=true` in `lain.conf`: includes `argocd/k8s-lain/gateway/`
+- `ARGOCD_ENABLED=true` in `default-argocd.conf`: installs ArgoCD (chart `10.11.6` / ArgoCD 3.5.6),
+  registers the repo and applies `argocd/root.k8s-lain.yaml`
+- `GATEWAY_ENABLED=true` in `default-argocd.conf`: includes `argocd/k8s-lain/gateway/`
   (Gateway API CRDs, NGINX Gateway Fabric 2.8.0, Gateway on NodePort 30080)
 - Kubernetes pinned to **1.36** (newest version tested with ArgoCD 3.5)
-- VM RAM raised to **3072 MB** in `lain.conf`
-- `PACKAGE_UPGRADE` toggle; `lain-fast.conf` includes `lain.conf` and sets it to
+- VM RAM raised to **3072 MB** in `default-argocd.conf`
+- `PACKAGE_UPGRADE` toggle; `default-fast.conf` includes `default-argocd.conf` and sets it to
   `false` for faster test runs
 - ArgoCD: NodePort set via Helm values (30444 HTTPS / 30081 HTTP); no `--wait`,
   readiness waits for server/repo/controller; `done` requires server+controller Ready
@@ -121,6 +123,8 @@ General rule: never rely on `$HOME` inside cloud-init `runcmd`; set `KUBECONFIG`
   (public GitHub HTTPS, no deploy key, gateway, 3 GB), `default-fast.conf`
   (same without first-boot apt upgrades)
 - ArgoCD repo URL supports `https://` (anonymous public repo) as well as `ssh://`
+- `CNI=calico` + `default-calico.conf`: Calico v3.33.0 via Tigera operator,
+  VXLAN, NetworkPolicy support
 - Verification checklist: [`doc/feature-tests.md`](../../../doc/feature-tests.md)
 
 ## CURRENT FILE STRUCTURE
@@ -130,8 +134,9 @@ provision/pve/k8s-vm/
 ├── create-k8s-vm.sh          # Main script (works for all storage types)
 ├── k8s-cloud-init.yaml       # Kubernetes vendor-data (full install)
 ├── debug-cloud-init.yaml     # Minimal vendor-data (SSH test only)
-├── default.conf              # Default config (local-lvm)
-├── lain.conf                 # Lain config (local-zfs)
+├── default.conf              # Minimal vanilla K8s (local-lvm)
+├── default-argocd.conf       # ArgoCD + Gateway API (public GitHub)
+├── default-fast.conf         # default-argocd without apt upgrades
 ├── debug.conf                # Debug config (no packages, fast)
 └── README.md                 # Documentation
 ```
@@ -143,17 +148,16 @@ provision/pve/k8s-vm/
 ./create-k8s-vm.sh debug.conf
 
 # Kubernetes install (full)
-./create-k8s-vm.sh lain.conf
-
-# Generate vendor-data only (no VM creation)
-./create-k8s-vm.sh lain.conf --only-generate-userdata
+./create-k8s-vm.sh default.conf
+./create-k8s-vm.sh default-argocd.conf
+./create-k8s-vm.sh default-fast.conf
 ```
 
 ## KNOWN ISSUES
 
 1. **FIXED: `kubectl`/`KUBECONFIG` in runcmd** → caused missing Flannel + stuck control-plane taint
 2. **FIXED: `dnsutils` package name** → now `bind9-dnsutils`
-3. `lain.conf` still runs `package_upgrade: true` (deliberate) → slower first boot
+3. `PACKAGE_UPGRADE=true` (default) slows the first boot; `default-fast.conf` disables it
 4. Debug mode is fast because `CIUPGRADE=0` is set and no packages are installed
 5. SSH login delay on full install is caused by apt updates running in the background
 

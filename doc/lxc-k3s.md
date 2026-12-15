@@ -21,7 +21,7 @@ script prompts `Continue? [y/N]` before creating the container.
 
 ## Prerequisites
 
-- Proxmox VE 8+ with ZFS storage
+- Proxmox VE 8 or 9 (tested with **PVE 9**) with ZFS storage
 - Debian 13 container template (`pveam download <storage> debian-13-standard_*.tar.zst`)
 - Admin SSH key on the PVE host at `/root/.ssh/authorized_keys`
 - Network: bridge (`vmbr0`), free IP (e.g. `203.0.113.10/24`), gateway, DNS
@@ -124,6 +124,9 @@ curl -sfL https://get.k3s.io | sh -
 curl -sfL https://get.k3s.io | sh -s - --disable=traefik --write-kubeconfig-mode=644
 ```
 
+For reproducible installs, pin k3s with `INSTALL_K3S_VERSION`
+(empty/latest is the default).
+
 **Flag `--write-kubeconfig-mode=644`** allows non-root users to read the
 kubeconfig (otherwise it's root-only).
 
@@ -152,17 +155,25 @@ Install via Helm chart into its own namespace `argocd`:
 
 ```bash
 helm repo add argo https://argoproj.github.io/argo-helm
-helm install argocd argo/argo-cd --namespace argocd --create-namespace
+helm install argocd argo/argo-cd --namespace argocd --create-namespace \
+  --version 10.11.6 \
+  --set server.service.type=NodePort \
+  --set server.service.nodePortHttp=30081 \
+  --set server.service.nodePortHttps=30444
 ```
+
+The chart version is pinned (`10.11.6` = ArgoCD 3.5.6).
 
 ## 8. Expose ArgoCD UI
 
-ArgoCD starts with `ClusterIP` by default. Change to NodePort for LAN access:
+The Helm values above already create a `NodePort` Service:
+HTTPS `30444`, HTTP `30081`.
+
+If you installed with `ClusterIP`, patch it:
 
 ```bash
-kubectl patch svc argocd-server -n argocd \
-  --type='json' \
-  -p='[{"op": "replace", "path": "/spec/ports/1/nodePort", "value": 30444}]'
+kubectl patch svc argocd-server -n argocd --type=json \
+  -p='[{"op":"replace","path":"/spec/type","value":"NodePort"},{"op":"add","path":"/spec/ports/1/nodePort","value":30444}]'
 ```
 
 The UI is then reachable at `https://203.0.113.10:30444`.
@@ -213,7 +224,7 @@ kubectl apply -f /tmp/repo-secret.yaml
 ```bash
 # Install CLI (inside the container)
 curl -sSL -o /usr/local/bin/argocd \
-  https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+  https://github.com/argoproj/argo-cd/releases/download/v3.5.6/argocd-linux-amd64
 chmod +x /usr/local/bin/argocd
 
 # Login + add repo
@@ -296,4 +307,8 @@ echo "mp0: /path/to/k3s-data,mp=/mnt/k3s-data" >> /etc/pve/lxc/$VMID.conf
 | dmcrypt mounted | Yes | Yes |
 | dmcrypt not mounted | No | No (hook fails) |
 | no dmcrypt (test) | Created manually | Yes (preflight is pointless) |
+
+> **Snapshots:** a bind-mounted `mp0` (host path → container) prevents LXC
+> snapshots; only volume-backed mount points are snapshot-capable. Use
+> `vzdump` backups for this container, or keep its data in a volume.
 

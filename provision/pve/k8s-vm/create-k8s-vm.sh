@@ -43,6 +43,12 @@ case "$PACKAGE_UPGRADE" in
     true|false) ;;
     *) echo "ERROR: PACKAGE_UPGRADE must be 'true' or 'false'!"; exit 1 ;;
 esac
+CNI="${CNI:-flannel}"
+case "$CNI" in
+    flannel|calico) ;;
+    *) echo "ERROR: CNI must be 'flannel' or 'calico'!"; exit 1 ;;
+esac
+CALICO_VERSION="${CALICO_VERSION:-v3.33.0}"
 CLOUD_INIT_TEMPLATE="${CLOUD_INIT_TEMPLATE:-k8s-cloud-init.yaml}"
 K8S_CONVENIENCE="${K8S_CONVENIENCE:-false}"
 case "$K8S_CONVENIENCE" in
@@ -254,6 +260,8 @@ sed -i \
     -e "s|\${POD_NETWORK_CIDR}|$POD_NETWORK_CIDR|g" \
     -e "s|\${K8S_VERSION}|$K8S_VERSION|g" \
     -e "s|\${PACKAGE_UPGRADE}|$PACKAGE_UPGRADE|g" \
+    -e "s|\${CNI}|$CNI|g" \
+    -e "s|\${CALICO_VERSION}|$CALICO_VERSION|g" \
     -e "s|\${K8S_CONVENIENCE}|$K8S_CONVENIENCE|g" \
     -e "s|\${ARGOCD_ENABLED}|$(sed_escape "$ARGOCD_ENABLED")|g" \
     -e "s|\${ARGOCD_CHART_VERSION}|$(sed_escape "$ARGOCD_CHART_VERSION")|g" \

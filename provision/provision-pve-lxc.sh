@@ -51,6 +51,7 @@ esac
 if [ "$ARGOCD_ENABLED" = "true" ] && [ -z "${GITEA_REPO_URL:-}" ]; then
     die "GITEA_REPO_URL is required when ARGOCD_ENABLED=true"
 fi
+ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.11.6}"
 
 if [ "${2:-}" = "--list" ]; then
     echo "Steps (doc/lxc-k3s.md):"
@@ -314,8 +315,20 @@ step6() {
 step7() {
     echo "=== Step 7: Install ArgoCD ==="
     step7_needed || { host_skip "ArgoCD already installed"; return 0; }
+    local helm_args="--namespace argocd --create-namespace --version $ARGOCD_CHART_VERSION"
+    case "${ARGOCD_SERVICE_MODE:-NodePort}" in
+        NodePort|nodeport)
+            helm_args="$helm_args --set server.service.type=NodePort --set server.service.nodePortHttp=30081 --set server.service.nodePortHttps=$ARGOCD_NODEPORT"
+            ;;
+        LoadBalancer|loadbalancer)
+            helm_args="$helm_args --set server.service.type=LoadBalancer"
+            ;;
+        ClusterIP|clusterip)
+            helm_args="$helm_args --set server.service.type=ClusterIP"
+            ;;
+    esac
     pct_exec helm repo add argo https://argoproj.github.io/argo-helm
-    pct_exec helm install argocd argo/argo-cd --namespace argocd --create-namespace
+    pct_exec helm install argocd argo/argo-cd $helm_args
     host_ok "ArgoCD installed"
 }
 

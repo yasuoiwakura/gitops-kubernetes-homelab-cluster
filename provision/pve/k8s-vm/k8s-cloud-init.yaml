@@ -57,6 +57,25 @@ write_files:
       kind: KubeletConfiguration
       cgroupDriver: systemd
 
+  # Calico installation (used when CNI=calico)
+  - path: /etc/kubernetes/calico-installation.yaml
+    owner: root:root
+    permissions: '0644'
+    content: |
+      apiVersion: operator.tigera.io/v1
+      kind: Installation
+      metadata:
+        name: default
+      spec:
+        calicoNetwork:
+          ipPools:
+            - name: default-ipv4-ippool
+              blockSize: 26
+              cidr: ${POD_NETWORK_CIDR}
+              encapsulation: VXLAN
+              natOutgoing: Enabled
+              nodeSelector: all()
+
   # Provisioning status helpers (toggle: PROVISION_STATUS in the config)
   - path: /usr/local/bin/provision-stage
     owner: root:root
@@ -109,6 +128,7 @@ write_files:
 
       _host=$(hostname 2>/dev/null || echo unknown)
       _now=$(date +%s)
+      _cni=${CNI:-flannel}
       PROVISION_START_EPOCH=${PROVISION_START_EPOCH:-$_now}
 
       fmt_dur() {
@@ -127,7 +147,7 @@ write_files:
 
       # Current stage (last marker wins)
       _stage=""
-      for _s in DONE HELM FLANNEL KUBEADM PACKAGES START; do
+      for _s in DONE HELM FLANNEL CALICO KUBEADM PACKAGES START; do
           eval "_v=\${PROVISION_TS_$_s:-}"
           if [ -n "$_v" ]; then
               _stage=$_s
@@ -140,8 +160,9 @@ write_files:
       case "$_stage" in
           START)    _step=2; _label="base" ;;
           PACKAGES) _step=3; _label="kubeadm" ;;
-          KUBEADM)  _step=4; _label="flannel" ;;
+          KUBEADM)  _step=4; _label="$_cni" ;;
           FLANNEL)  _step=5; _label="helm" ;;
+          CALICO)   _step=5; _label="helm" ;;
           HELM)     _step=6; _label="finalize" ;;
           DONE)     _step=6; _label="done" ;;
       esac
@@ -188,7 +209,7 @@ write_files:
           bench "pre-runcmd" "${PROVISION_TS_START:-}"
           bench "base" "${PROVISION_TS_PACKAGES:-}"
           bench "kubeadm" "${PROVISION_TS_KUBEADM:-}"
-          bench "flannel" "${PROVISION_TS_FLANNEL:-}"
+          bench "$_cni" "${PROVISION_TS_FLANNEL:-${PROVISION_TS_CALICO:-}}"
           bench "helm" "${PROVISION_TS_HELM:-}"
           bench "finalize" "${PROVISION_TS_DONE:-}"
           if [ "$_state" != "done" ]; then
@@ -203,6 +224,7 @@ write_files:
 
       printf '=== provisioning: %s =========================\n' "$_host"
       printf ' Type      : %s\n' "${PROVISION_ROLE:-unknown}"
+      printf ' CNI       : %s\n' "$_cni"
       if [ "$_git_ok" = "yes" ]; then
           printf ' Git       : %s/%s@%s (%s)' \
               "${REPO_NAME:-?}" "$GIT_BRANCH" "${GIT_COMMIT:-?}" "${GIT_COMMIT_DATE%%T*}"
@@ -241,6 +263,7 @@ write_files:
     content: |
       PROVISION_STATUS="${PROVISION_STATUS}"
       PROVISION_ROLE="${PROVISION_ROLE}"
+      CNI="${CNI}"
       REPO_NAME="${REPO_NAME}"
       GIT_BRANCH="${GIT_BRANCH}"
       GIT_COMMIT="${GIT_COMMIT}"
@@ -381,15 +404,26 @@ runcmd:
   - kubectl get pods -n kube-system
   - provision-stage kubeadm
   
-  # Install Flannel CNI
-  - kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
-  
-  # Wait for Flannel to be ready
-  - sleep 30
-  
+  # Install CNI (CNI=flannel|calico)
+  - |
+    if [ "${CNI}" = "calico" ]; then
+      kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/tigera-operator.yaml"
+      kubectl wait --for=condition=Established crd/installations.operator.tigera.io --timeout=120s
+      kubectl apply -f /etc/kubernetes/calico-installation.yaml
+      kubectl -n tigera-operator rollout status deployment/tigera-operator --timeout=300s || true
+      kubectl wait --for=condition=Available installation/default --timeout=600s || true
+      kubectl -n calico-system rollout status daemonset/calico-node --timeout=600s || \
+        echo "WARNING: calico-node not ready after 600s"
+      kubectl -n calico-system rollout status deployment/calico-kube-controllers --timeout=300s || true
+      provision-stage calico
+    else
+      kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
+      sleep 30
+      provision-stage flannel
+    fi
+
   # Allow scheduling on control plane (single-node cluster)
   - kubectl taint nodes --all node-role.kubernetes.io/control-plane- || true
-  - provision-stage flannel
   
   # Install Helm (same method as the LXC path)
   - curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
@@ -486,7 +520,7 @@ runcmd:
     fi
 
   # "done" only when the cluster API is healthy and Helm (and ArgoCD, if enabled) is installed
-  - kubectl get --raw /readyz >/dev/null 2>&1 && /usr/local/bin/helm version >/dev/null 2>&1 && { [ "${ARGOCD_ENABLED}" != "true" ] || { kubectl -n argocd wait --for=condition=Ready pod -l app.kubernetes.io/name=argocd-server --timeout=60s >/dev/null 2>&1 && kubectl -n argocd wait --for=condition=Ready pod -l app.kubernetes.io/name=argocd-application-controller --timeout=60s >/dev/null 2>&1; }; } && provision-stage done || true
+  - kubectl get --raw /readyz >/dev/null 2>&1 && /usr/local/bin/helm version >/dev/null 2>&1 && { [ "${CNI}" != "calico" ] || kubectl -n calico-system rollout status daemonset/calico-node --timeout=60s >/dev/null 2>&1; } && { [ "${ARGOCD_ENABLED}" != "true" ] || { kubectl -n argocd wait --for=condition=Ready pod -l app.kubernetes.io/name=argocd-server --timeout=60s >/dev/null 2>&1 && kubectl -n argocd wait --for=condition=Ready pod -l app.kubernetes.io/name=argocd-application-controller --timeout=60s >/dev/null 2>&1; }; } && provision-stage done || true
 
 # Reboot after cloud-init is finished (applies kernel/systemd changes cleanly)
 power_state:

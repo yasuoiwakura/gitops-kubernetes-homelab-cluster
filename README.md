@@ -2,10 +2,18 @@
 
 > GitOps-driven Kubernetes clusters on Proxmox VE using k3s/kubeadm, Kustomize, and ArgoCD.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/license/mit)
 [![Platform](https://img.shields.io/badge/Platform-Proxmox%20VE-orange.svg)](https://www.proxmox.com/)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-v1.36-blue.svg)](https://kubernetes.io/)
 [![ArgoCD](https://img.shields.io/badge/ArgoCD-GitOps-brightgreen.svg)](https://argo-cd.readthedocs.io/)
+
+This is a selective export of a private productive Kubernetes GitOps HomeLab repo.
+It features
+- sanitized example configurations and
+- curated retrospectives in [`doc/lessons/`](doc/lessons/)
+- usable spinoffs (provision/migration/bootstrap scripts)
+
+Updates are exported with a delay.
 
 ## Quick Start
 
@@ -110,6 +118,15 @@ cd provision/pve/k8s-vm
 
 See [`provision/pve/k8s-vm/README.md`](provision/pve/k8s-vm/README.md) for details.
 
+## Best Practices
+
+- **Pin versions** – Kubernetes, ArgoCD chart, NGF and Gateway API CRDs are versioned in Git; no `latest` for add-ons.
+- **Read-only repo access** – use a per-cluster SSH deploy key, or anonymous HTTPS for a public repo.
+- **No secrets in Git** – use sealed-secrets or external-secrets.
+- **Choose the distro by constraints, not dogma** – RAM-constrained single node: LXC/k3s is often pragmatic; spare RAM and upstream routine: vanilla kubeadm VM. Document the trade-offs (privileged LXC, disabled Traefik in the LXC path, no HA components needed) instead of calling one path universally better.
+- **NetworkPolicy** needs a CNI that enforces it – use `CNI=calico` (`default-calico.conf`); Flannel does not enforce NetworkPolicy.
+- **Verify changes** with [`doc/feature-tests.md`](doc/feature-tests.md).
+
 ## Security Caveats
 
 > ⚠️ This is a homelab project – not production-ready.
@@ -126,4 +143,4 @@ See [`provision/pve/k8s-vm/README.md`](provision/pve/k8s-vm/README.md) for detai
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://opensource.org/license/mit)

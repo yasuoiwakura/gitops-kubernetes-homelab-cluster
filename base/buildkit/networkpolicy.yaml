@@ -1,0 +1,29 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: buildkitd
+  namespace: buildkit
+  labels:
+    app.kubernetes.io/name: buildkit
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: buildkit
+  policyTypes:
+    - Ingress
+  ingress:
+    # Only Gitea runner job pods may reach the BuildKit gRPC port.
+    # Note: k3s Flannel does not enforce NetworkPolicy. On Flannel this is
+    # documentation only; use mTLS or a CNI with policy support for real
+    # isolation.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gitea-runner
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gitea-runner
+              app.kubernetes.io/component: job
+      ports:
+        - protocol: TCP
+          port: 1234

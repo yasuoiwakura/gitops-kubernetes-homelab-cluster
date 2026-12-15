@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitea-runner-env
+  namespace: gitea-runner
+  labels:
+    app.kubernetes.io/name: gitea-runner
+data:
+  # Overlay-specific. The internal endpoint avoids the public reverse proxy
+  # and its forward-auth middleware. See the vps25 overlay.
+  GITEA_INSTANCE_URL: https://gitea.example.com

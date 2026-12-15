@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: buildkitd
+  namespace: buildkit
+  labels:
+    app.kubernetes.io/name: buildkit
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: buildkit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: buildkit
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 900
+      containers:
+        - name: buildkitd
+          image: moby/buildkit:v0.34.2
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config=/etc/buildkit/buildkitd.toml
+          securityContext:
+            # The OCI worker creates namespaces and mounts for build steps.
+            # This is the single privileged component; jobs stay unprivileged.
+            privileged: true
+          ports:
+            - name: grpc
+              containerPort: 1234
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command: ["buildctl", "debug", "workers"]
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          livenessProbe:
+            exec:
+              command: ["buildctl", "debug", "workers"]
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/buildkit
+              readOnly: true
+            - name: cache
+              mountPath: /var/lib/buildkit
+      volumes:
+        - name: config
+          configMap:
+            name: buildkitd-config
+        - name: cache
+          persistentVolumeClaim:
+            claimName: buildkitd-cache

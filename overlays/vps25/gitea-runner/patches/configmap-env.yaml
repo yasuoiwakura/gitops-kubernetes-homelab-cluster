@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitea-runner-env
+  namespace: gitea-runner
+data:
+  # Direct access to Gitea via the Docker bridge gateway. This works because
+  # vps25 is a single-node cluster and Gitea publishes 172.17.0.1:3000.
+  # Multi-node clusters would need a stable Service/proxy or another host IP.
+  GITEA_INSTANCE_URL: http://172.17.0.1:3000

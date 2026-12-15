@@ -1,0 +1,85 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: youtube-cleaner
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: youtube-cleaner
+spec:
+  project: default
+  # Shown in the ArgoCD UI under "Info". Kept out of metadata.annotations
+  # because ArgoCD renders annotations as one unreadable blob.
+  info:
+    - name: Required Secret
+      value: >-
+        youtube-cleaner-secrets in namespace youtube-cleaner. Without it the
+        pod stays in CreateContainerConfigError.
+    - name: Create namespace
+      value: >-
+        kubectl create namespace youtube-cleaner --dry-run=client -o yaml | kubectl apply -f -
+    - name: Create/update secret
+      value: >-
+        kubectl -n youtube-cleaner create secret generic youtube-cleaner-secrets
+        --from-literal=DISCORD_TOKEN='<discord-bot-token>' --dry-run=client -o yaml
+        | kubectl apply -n youtube-cleaner -f -
+    - name: Restart after secret change
+      value: >-
+        kubectl -n youtube-cleaner rollout restart deploy/youtube-cleaner
+    - name: Matrix
+      value: >-
+        Disabled (MATRIX_ENABLED=false). To enable it, add MATRIX_ACCESS_TOKEN
+        or MATRIX_PASSWORD to the Secret and set MATRIX_ENABLED=true.
+    - name: Runbook
+      value: doc/discord-matrix-link-cleaner.md
+  source:
+    # App-owned deployment: CI generates the `deploy` branch and pins the
+    # immutable image digest. Only this Application lives in this repo.
+    repoURL: https://github.com/yasuoiwakura/discord-matrix-link-cleaner.git
+    path: gitops/apps/youtube-cleaner
+    targetRevision: deploy
+    kustomize:
+      patches:
+        # No External Secrets Operator on vps25. Remove the ExternalSecret and
+        # create the plain Secret manually (see the spec.info entries above).
+        - target:
+            group: external-secrets.io
+            version: v1
+            kind: ExternalSecret
+            name: youtube-cleaner-secrets
+          patch: |
+            $patch: delete
+            apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: youtube-cleaner-secrets
+        # Instance configuration from the local .env. The upstream ConfigMap
+        # only contains placeholders. Matrix is disabled in this deployment.
+        - target:
+            kind: ConfigMap
+            name: youtube-cleaner-config
+          patch: |
+            apiVersion: v1
+            kind: ConfigMap
+            metadata:
+              name: youtube-cleaner-config
+            data:
+              DISCORD_ENABLED: "true"
+              DISCORD_ACTION: "reply"
+              MATRIX_ENABLED: "false"
+              MATRIX_HOMESERVER: "https://matrix.example.org"
+              MATRIX_USER: "@youtube-cleaner:example.org"
+              MATRIX_DEVICE_NAME: "youtube-cleaner"
+              MATRIX_ACTION: "reply"
+              MATRIX_SYNC_TIMEOUT_MS: "30000"
+              HEALTH_HOST: "0.0.0.0"
+              HEALTH_PORT: "8080"
+              LOG_LEVEL: "DEBUG"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: youtube-cleaner
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

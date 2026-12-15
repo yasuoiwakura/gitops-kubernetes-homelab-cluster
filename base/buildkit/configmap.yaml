@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkitd-config
+  namespace: buildkit
+  labels:
+    app.kubernetes.io/name: buildkit
+data:
+  buildkitd.toml: |
+    [grpc]
+    address = ["unix:///run/buildkit/buildkitd.sock", "tcp://0.0.0.0:1234"]
+
+    [worker.oci]
+    enabled = true
+    networkMode = "host"
+    gc = true
+    reservedSpace = "20%"
+    maxUsedSpace = "80%"
+    minFreeSpace = "10%"
+    max-parallelism = 4
+
+    [worker.containerd]
+    enabled = false

@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gitea-runner
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: gitea-runner
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/yasuoiwakura/gitops-kubernetes-homelab-cluster.git
+    path: overlays/vps25/gitea-runner
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gitea-runner
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root-vps25
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: vps25
+spec:
+  project: default
+  # Shown in the ArgoCD UI under "Info" for the root app.
+  info:
+    - name: youtube-cleaner secret
+      value: >-
+        Child app youtube-cleaner needs the Secret youtube-cleaner-secrets in
+        namespace youtube-cleaner. See the child app's Info field or
+        doc/discord-matrix-link-cleaner.md.
+  source:
+    repoURL: https://github.com/yasuoiwakura/gitops-kubernetes-homelab-cluster.git
+    path: argocd/vps25
+    targetRevision: main
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

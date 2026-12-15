@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: buildkit
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: buildkit
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/yasuoiwakura/gitops-kubernetes-homelab-cluster.git
+    path: overlays/vps25/buildkit
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: buildkit
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

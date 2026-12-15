@@ -23,15 +23,22 @@ Updates are exported with a delay.
 # Clone and provision a k3s cluster on PVE LXC
 git clone https://github.com/your-user/k8s-apps.git
 cd k8s-apps/provision
-./provision-pve-lxc.sh lain-k3s-draft.conf
+./provision-pve-lxc.sh default-lxc.conf
+# privileged LXC: answer the y/N prompt, or use --yes for automation
 ```
 
 ### Option 2: VM (kubeadm + cloud-init)
 
 ```bash
 # Upload to Proxmox host and create K8s VM
-scp provision/pve/k8s-vm/* root@proxmox-host:/root/
+scp provision/pve/k8s-vm/create-k8s-vm.sh \
+    provision/pve/k8s-vm/k8s-cloud-init.yaml \
+    provision/pve/k8s-vm/default*.conf \
+    root@proxmox-host:/root/
 ssh root@proxmox-host "./create-k8s-vm.sh default.conf"
+
+# Calico CNI for NetworkPolicy testing
+ssh root@proxmox-host "./create-k8s-vm.sh default-calico.conf"
 
 # Full GitOps (ArgoCD + Gateway API) from the public GitHub repo
 ssh root@proxmox-host "./create-k8s-vm.sh default-argocd.conf"
@@ -44,15 +51,22 @@ k8s-apps/
 ├── base/                         # Kustomize manifests (cluster-neutral)
 │   ├── uptime-kuma/
 │   ├── ollama-bridge/
+│   ├── gitea-runner/             # Gitea Actions runner (native job pods)
+│   ├── buildkit/                 # Central BuildKit builder
 │   └── gateway/                  # Gateway API Gateway resource
-├── overlays/                     # Cluster-specific patches (k3s only)
-│   └── lain-k3s-draft/
+├── overlays/                     # Cluster-specific patches
+│   ├── lain-k3s-draft/
+│   └── vps25/                    # Strato VPS (k3s + Docker Gitea)
 ├── argocd/                       # ArgoCD Application definitions
+│   ├── root.vps25.yaml           # Root app for the Strato VPS
 │   ├── lain-k3s-draft/           # k3s cluster
-│   └── k8s-lain/                 # kubeadm cluster (gateway/ = API gateway apps)
+│   ├── k8s-lain/                 # kubeadm cluster (gateway/ = API gateway apps)
+│   └── vps25/                    # vps25 apps (runner, buildkit, mittag)
 ├── provision/
-│   ├── provision-pve-lxc.sh      # LXC provisioning (k3s)
-│   └── pve/k8s-vm/              # VM provisioning (kubeadm + cloud-init)
+│   ├── provision-pve-lxc.sh      # LXC provisioning (k3s, optional ArgoCD)
+│   ├── default-lxc.conf          # working generic LXC config
+│   ├── bootstrap/argocd.sh       # ArgoCD bootstrap for existing clusters
+│   └── pve/k8s-vm/               # VM provisioning (kubeadm + cloud-init)
 └── doc/                          # Documentation
 ```
 
@@ -62,10 +76,16 @@ k8s-apps/
 |---|---|---|
 | **Virtualization** | Proxmox VE LXC (Debian 13) | Proxmox VE VM (Ubuntu 26.04) |
 | **Kubernetes** | k3s | kubeadm + containerd |
-| **Manifests** | Kustomize (base + overlays) | Kustomize (base + overlays) |
+| **Manifests** | Kustomize (apps) + Helm (add-ons) | Kustomize (apps) + Helm (add-ons) |
 | **GitOps** | ArgoCD (Root App) | ArgoCD (Root App, bootstrapped) |
 | **Gateway API** | – | NGINX Gateway Fabric (GitOps) |
-| **CNI** | k3s built-in (Flannel) | Flannel |
+| **CNI** | k3s built-in (Flannel) | Flannel or Calico (`CNI`) |
+
+> **Kubernetes version:** the VM is pinned to **1.36** because ArgoCD 3.5 is
+> tested up to 1.36. The LXC path follows `K3S_VERSION` (empty = latest; set it to pin).
+>
+> **Proxmox VE:** tested with **PVE 9**. Provisioning works unchanged after the
+> 8 → 9 upgrade.
 
 ## Apps
 
@@ -73,7 +93,15 @@ k8s-apps/
 |---|---|---|---|
 | Uptime Kuma | `uptime-kuma` | 30001 | Self-hosted uptime monitoring |
 | Ollama Bridge | `ollama-bridge` | 30008 | OpenAI ↔ Ollama API proxy |
+| Gitea Runner | `gitea-runner` | – | Gitea Actions runner with native K8s job pods and BuildKit |
+| BuildKit | `buildkit` | – | Central image builder for Gitea Actions |
+| Mittagstisch | `mittag` | – | UI under `/mittag`; manifests in `YOUR_USER/mittag` (`deploy` branch) |
+| YouTube Link Cleaner | `youtube-cleaner` | – | Cleans YouTube tracking links in Discord/Matrix; app-owned `deploy` branch, see [`doc/discord-matrix-link-cleaner.md`](doc/discord-matrix-link-cleaner.md) |
 | NGINX Gateway Fabric | `nginx-gateway` | 30080 (HTTP data plane) | Gateway API implementation |
+
+> App-owned deployments (e.g. Mittagstisch, YouTube Link Cleaner) keep their Kustomize base and
+> overlay in the application repository. This repo keeps only the ArgoCD
+> Application and the cluster-wide conventions.
 
 ## Feature Status
 
@@ -83,15 +111,17 @@ k8s-apps/
 | ✅ | PVE-VM provisioning (kubeadm + cloud-init) |
 | ✅ | ArgoCD Root App + auto-deploy (k3s and kubeadm VM) |
 | ✅ | Gateway API via NGINX Gateway Fabric (GitOps, VM) |
-| 🔲 | Helm charts as additional templating |
+| ✅ | Helm charts for add-ons (ArgoCD, NGINX Gateway Fabric) |
+| 🚧 | `vps25` cluster onboarding (externally provisioned k3s, deployment pending) |
+| 🚧 | Gitea Actions runner on `vps25` (native job pods, BuildKit remote) |
 | 🔲 | Secrets manager (external-secrets / sealed-secrets) |
-| 🔲 | Second cluster (Strato vServer) |
 
 ## Provisioning
 
-K3S and LXC Containers are both **discouraged**:
--  LXC needs high privileges to run containerd and there is always potential for trouble. Use it only for testing and if your RAM is REALLY low.
--  Vanilla Kubernetes works also Single-Node, kubeadm and kubectl make it easy, just use vanilla.
+Both paths are deliberate trade-offs – the right choice depends on RAM, isolation needs and learning goal:
+
+- **LXC + k3s:** A privileged LXC reduces isolation and k3s needs several LXC-specific tweaks. But k3s is more than just an easier install: it ships a preconfigured Traefik ingress and omits HA components that are unused on a single node anyway. With tight RAM on a single-node host, an LXC with a slimmed-down control plane is often the only practical option. (This repo disables k3s Traefik in the LXC path by default.)
+- **VM + kubeadm (vanilla):** Uses more RAM but stays close to upstream Kubernetes and matches the kubeadm/kubectl routine learned for the CKA. On a root server with spare RAM, a full vanilla installation can run alongside an existing Docker stack without migrating that stack immediately.
 
 ### LXC (k3s)
 
@@ -101,7 +131,10 @@ Idempotent Bash script that sets up k3s inside a PVE LXC container.
 ./provision-pve-lxc.sh <config>           # full run
 ./provision-pve-lxc.sh <config> --step N  # resume from step N
 ./provision-pve-lxc.sh <config> --list    # list steps
+./provision-pve-lxc.sh <config> --yes     # accept privileged LXC (automation)
 ```
+
+`ARGOCD_ENABLED=false` skips the ArgoCD steps and provisions plain k3s.
 
 See [`doc/lxc-k3s.md`](doc/lxc-k3s.md) for the full manual guide.
 
@@ -139,7 +172,8 @@ See [`provision/pve/k8s-vm/README.md`](provision/pve/k8s-vm/README.md) for detai
 
 - Docker Compose → Kubernetes is relatively easy, but complexity increases.
 - Helm templates are needed for complex applications.
-- LXC for k3s requires too much tinkering – VM is the better path.
+- LXC/k3s requires tinkering and reduces isolation, but on a RAM-constrained single node it is often the only practical option; with spare RAM, vanilla kubeadm on a VM is the cleaner path and can coexist with an existing Docker stack.
+- k3s is not only a beginner shortcut: a preconfigured ingress (Traefik) and skipping HA components useless on a single node are real advantages – as long as you keep the trade-offs visible.
 
 ## License
 

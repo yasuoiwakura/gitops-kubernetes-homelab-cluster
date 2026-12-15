@@ -28,17 +28,17 @@
 | Field | Value |
 |---|---|
 | Status | `UNTESTED` |
-| Precondition | VM provisioned with `./create-k8s-vm.sh lain.conf` |
+| Precondition | VM provisioned with `./create-k8s-vm.sh default.conf` |
 | Command | `ssh root@203.0.113.11 "cloud-init status --long"` |
 | Expected | `status: done`, no `errors` |
 
-### VM-02 – Node Ready, Flannel running, taint removed
+### VM-02 – Node Ready, CNI running, taint removed
 
 | Field | Value |
 |---|---|
 | Status | `UNTESTED` |
 | Command | `ssh root@203.0.113.11 "kubectl get nodes -o wide"` and `kubectl get pods -A` |
-| Expected | Node `Ready`; `kube-flannel-*` and `kube-proxy-*` running; no control-plane taint |
+| Expected | Node `Ready`; `kube-flannel-*` (Flannel) or `calico-node`/`calico-kube-controllers` (Calico) and `kube-proxy-*` running; no control-plane taint |
 | Notes | Regression check for the `KUBECONFIG`/`localhost:8080` bug (HANDOFF.md #9) |
 
 ### VM-03 – No `localhost:8080` errors during provisioning
@@ -57,6 +57,17 @@
 | Command | `ssh root@203.0.113.11 "kubeadm version -o short"` |
 | Expected | `v1.36.x` |
 | Notes | 1.36 is the newest Kubernetes version tested with ArgoCD 3.5 |
+
+### VM-05 - Calico + NetworkPolicy
+
+| Field | Value |
+|---|---|
+| Status | `UNTESTED` |
+| Precondition | VM provisioned with `default-calico.conf` (`CNI=calico`) |
+| Command | `kubectl get installation default`; `kubectl -n calico-system get pods` |
+| Expected | Installation `Available`; `calico-node` and `calico-kube-controllers` Running |
+| NetworkPolicy test | Create `web` pod + service, `client` can reach it; apply a default-deny ingress policy, `client` times out |
+| Notes | Flannel does not enforce NetworkPolicy |
 
 ---
 
@@ -89,7 +100,7 @@
 
 ---
 
-## 3. Kubernetes CLI Convenience (`K8S_CONVENIENCE=true` in `lain.conf`)
+## 3. Kubernetes CLI Convenience (`K8S_CONVENIENCE=true` in `default.conf`)
 
 Precondition for all CONV tests: log in again (or `source ~/.bashrc`) so
 `/root/.bashrc` is re-read.
@@ -150,7 +161,7 @@ Precondition for all CONV tests: log in again (or `source ~/.bashrc`) so
 | Status | `UNTESTED` |
 | Command | provision a config with `K8S_CONVENIENCE=false`, then `ssh root@... "grep -c k8s-convenience /root/.bashrc; command -v kubectx"` |
 | Expected | `0` matches; `kubectx` not found |
-| Note | Default is `false`; only `lain.conf` enables it |
+| Note | Default is `false`; `default.conf` enables it |
 
 ---
 
@@ -274,15 +285,15 @@ Data: `/var/lib/provisioning/start.env` (immutable) and `state.env` (mutable cop
 | Field | Value |
 |---|---|
 | Status | `UNTESTED` |
-| Command | provision with `lain-fast.conf`, then `grep package_upgrade /var/lib/cloud/instance/vendor-data.txt` |
+| Command | provision with `default-fast.conf`, then `grep package_upgrade /var/lib/cloud/instance/vendor-data.txt` |
 | Expected | `package_upgrade: false`; step 1 is much shorter |
-| Notes | `lain-fast.conf` sources `lain.conf` and only overrides `PACKAGE_UPGRADE` |
+| Notes | `default-fast.conf` sources `default-argocd.conf` and only overrides `PACKAGE_UPGRADE` |
 
 ---
 
 ## 7. ArgoCD Bootstrap
 
-Precondition: `ARGOCD_ENABLED=true` in `lain.conf` and the public deploy key is
+Precondition: `ARGOCD_ENABLED=true` in `default-argocd.conf` and the deploy key is
 registered in Gitea.
 
 ### ARGO-01 – ArgoCD pods healthy

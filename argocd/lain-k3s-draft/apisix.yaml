@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apisix
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://charts.apiseven.com
+    chart: apisix
+    targetRevision: 2.*
+    helm:
+      values: |
+        gateway:
+          type: NodePort
+          http:
+            enabled: true
+            nodePort: 30080
+          tls:
+            enabled: false
+        admin:
+          enabled: true
+          type: ClusterIP
+        dashboard:
+          enabled: true
+        ingressController:
+          enabled: true
+        etcd:
+          enabled: true
+          replicaCount: 1
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

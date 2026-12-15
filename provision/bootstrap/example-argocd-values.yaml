@@ -1,0 +1,14 @@
+# ArgoCD Helm values (generic example)
+#
+# This is the KISS YAML for the complex part. Edit it and rerun:
+#   bash provision/bootstrap/argocd.sh --config private/<cluster>-argocd.conf
+#
+# The script always runs `helm upgrade --install -f <this file>`, so the same
+# command installs and updates ArgoCD.
+
+server:
+  service:
+    type: ClusterIP
+  extraArgs:
+    - --insecure
+    - --rootpath=/argocd

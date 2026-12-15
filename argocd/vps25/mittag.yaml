@@ -1,0 +1,85 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mittag
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: mittag
+  annotations:
+    # Runbook hint. The key belongs to the dedicated Gitea user vps25 and is
+    # registered once in ArgoCD as a repo-creds Secret (URL prefix), not as
+    # a per-repo deploy key. The private key stays outside Git.
+    # Without it: "revision deploy must be resolved" /
+    # "SSH_AUTH_SOCK not-specified".
+    secrets: |
+      Required: ArgoCD repo credential for the vps25 machine user
+      Gitea: user vps25 needs read access to YOUR_USER/mittag
+      One SSH key for all repos; no per-repo deploy keys
+      kubectl -n argocd create secret generic repo-creds-gitea-vps25 \
+        --from-literal=type=git \
+        --from-literal=url=https://github.com/YOUR_USER \
+        --from-file=sshPrivateKey=/root/.ssh/argocd-vps25 \
+        --dry-run=client -o yaml | kubectl apply -f -
+      kubectl -n argocd label secret repo-creds-gitea-vps25 \
+        argocd.argoproj.io/secret-type=repo-creds --overwrite
+      kubectl -n argocd rollout restart deploy/argocd-repo-server
+spec:
+  project: default
+  source:
+    # App-owned deployment: CI generates the `deploy` branch and pins the
+    # immutable image digest in deploy/overlays/vps25/kustomization.yaml.
+    # ArgoCD reads it with the vps25 machine-user credential; see
+    # doc/gitea-runner.md ("App-owned deployments").
+    #
+    # The app repo keeps example values. The real domain and the two public
+    # env values are overridden here, in GitOps, via inline Kustomize patches.
+    # No cross-repo write and no copied manifests.
+    repoURL: https://github.com/YOUR_USER/mittag.git
+    path: deploy/overlays/vps25
+    targetRevision: deploy
+    kustomize:
+      patches:
+        # Real public host for the native Ingress that Docker-Traefik reads.
+        - target:
+            group: networking.k8s.io
+            version: v1
+            kind: Ingress
+            name: mittag-host
+            namespace: mittag
+          patch: |-
+            - op: replace
+              path: /spec/rules/0/host
+              value: mittag.example.com
+
+        # Real public URL for push/feed links. The app derives its base path
+        # per request from X-Forwarded-Prefix; this is the canonical URL.
+        - target:
+            group: apps
+            version: v1
+            kind: Deployment
+            name: mittag
+            namespace: mittag
+          patch: |-
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: mittag
+              namespace: mittag
+            spec:
+              template:
+                spec:
+                  containers:
+                    - name: mittag
+                      env:
+                        - name: GUMPERT_PUBLIC_URL
+                          value: https://mittag.example.com
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mittag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

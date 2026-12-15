@@ -1,0 +1,13 @@
+# Dedicated IngressClass for the Docker-Traefik edge on vps25.
+#
+# - class "traefik"      -> k3s Traefik: hostless path Ingresses (*/mittag, */argocd)
+# - class "traefik-edge" -> Docker Traefik: host Ingresses with TLS (mittag.k3s.example.com)
+#
+# Docker Traefik's kubernetesIngress provider must use ingressClass
+# "traefik-edge" so it does not create hostless routers for path Ingresses.
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: traefik-edge
+spec:
+  controller: traefik.io/ingress-controller

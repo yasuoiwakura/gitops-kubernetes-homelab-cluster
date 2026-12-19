@@ -12,6 +12,7 @@ provision/
 ├── example.conf            # Template with all options
 ├── bootstrap/
 │   ├── argocd.sh                 # ArgoCD install/update for existing clusters
+│   ├── k3s-update.sh             # Manual k3s binary update (server/agent)
 │   ├── example-argocd.conf       # Generic script config
 │   ├── example-argocd-values.yaml # Generic ArgoCD Helm values
 │   └── README.md
@@ -81,6 +82,24 @@ repository and applies the root Application. The same command installs and
 updates ArgoCD. If ArgoCD exists without the matching Helm release, the script
 stops instead of overwriting it. See
 [`bootstrap/README.md`](bootstrap/README.md).
+
+## Option 4: k3s binary update for existing clusters
+
+For an existing k3s node (server or agent) where the original install arguments
+are not available, update by replacing the binary instead of re-running the
+install script. Config files, environment file and systemd unit stay untouched:
+
+```bash
+# preview
+sudo bash provision/bootstrap/k3s-update.sh --dry-run
+# update to latest stable (one Kubernetes minor at a time)
+sudo bash provision/bootstrap/k3s-update.sh
+```
+
+The script verifies the release checksum, keeps a timestamped backup in
+`/var/backups/k3s/`, restarts the service, checks readiness and rolls back
+automatically on failure. See [`bootstrap/README.md`](bootstrap/README.md) for
+options and manual rollback.
 
 ## Data migration: Docker volume → Kubernetes PVC
 

@@ -1,0 +1,211 @@
+# Build/test the image, push to GHCR and publish the generated `deploy`
+# branch with the immutable image digest pinned for ArgoCD.
+#
+# Replace placeholders from templates/README.md: __CLUSTER__ (overlay path),
+# __APP__ (image labels), test TODO. The overlay images[].name must be the
+# pull reference ghcr.io/__OWNER__/__REPO__ (matches IMAGE below).
+# GitHub Actions are pinned to commit SHAs with version comments.
+name: Container image
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+# Read-only by default. Every job opts in only to what it needs.
+permissions:
+  contents: read
+
+# Superseded pull-request builds are cancelled. Running push and tag builds are
+# never cancelled, so the deploy branch cannot miss an image that was built.
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # TODO: replace with the project's lint/test steps.
+      - name: Run tests
+        run: |
+          set -euo pipefail
+          echo "TODO: replace with the project test command"
+
+  build:
+    name: Build
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+          # dev -> dev; main -> main + latest; vX.Y.Z -> X.Y.Z + X.Y.
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha
+          labels: |
+            org.opencontainers.image.title=__APP__
+            org.opencontainers.image.description=__APP__
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: ${{ github.event_name != 'pull_request' && 'mode=max' || 'false' }}
+          sbom: ${{ github.event_name != 'pull_request' }}
+
+  deploy:
+    name: Update deploy branch
+    needs: build
+    # Only main builds are deployed. Release tags create versioned images but
+    # do not move the deploy branch backwards when an older commit is tagged.
+    if: |
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Pin image digest in deploy branch
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DIGEST:-}" ]; then
+            echo "::error::The build job did not return an image digest"
+            exit 1
+          fi
+
+          kustomization="deploy/overlays/__CLUSTER__/kustomization.yaml"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Do not let a delayed or manually re-run workflow move the deploy
+          # branch backwards after main has advanced.
+          main_sha="$(git ls-remote --heads origin refs/heads/main | cut -f1)"
+          if [ "${main_sha}" != "${GITHUB_SHA}" ]; then
+            echo "main is at ${main_sha}; skipping stale deploy of ${GITHUB_SHA}"
+            exit 0
+          fi
+
+          if git ls-remote --exit-code --heads origin refs/heads/deploy >/dev/null 2>&1; then
+            git fetch origin refs/heads/deploy
+            git checkout -B deploy FETCH_HEAD
+          else
+            rc=$?
+            if [ "${rc}" -ne 2 ]; then
+              echo "::error::git ls-remote failed with exit code ${rc}"
+              exit "${rc}"
+            fi
+            # First run: create a clean branch that only contains the manifests.
+            git checkout --orphan deploy
+            git rm -rf .
+          fi
+
+          # The deploy branch is generated from main, so mirror deploy/
+          # instead of merging changes. Remove files deleted on main as well.
+          rm -rf deploy
+          git checkout "${GITHUB_SHA}" -- deploy
+
+          pinned_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          short_sha="$(printf '%s' "${GITHUB_SHA}" | cut -c1-12)"
+          provenance="pinned ${pinned_at}: commit ${short_sha} on branch main"
+
+          python3 - "${kustomization}" "${DIGEST}" "${provenance}" <<'PY'
+          import re
+          import sys
+
+          path, digest, provenance = sys.argv[1], sys.argv[2], sys.argv[3]
+          lines = open(path, encoding="utf-8").read().splitlines()
+          hits = [i for i, line in enumerate(lines) if re.match(r"^\s+(?:newTag|digest):", line)]
+          if len(hits) != 1:
+              sys.exit(f"expected exactly one newTag/digest line in {path}, found {len(hits)}")
+          idx = hits[0]
+          indent, value = re.match(r"^(\s+)(?:newTag|digest):\s*(.*)$", lines[idx]).groups()
+          if value.strip() == digest:
+              print("already pinned to", digest)
+          else:
+              out = lines[:idx]
+              while out and out[-1].strip().startswith("# pinned "):
+                  out.pop()
+              out.append(f"{indent}# {provenance}")
+              out.append(f"{indent}digest: {digest}")
+              out.extend(lines[idx + 1:])
+              open(path, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
+          PY
+
+          grep -F "digest: ${DIGEST}" "${kustomization}"
+          grep -F "# pinned " "${kustomization}"
+
+          git add -A deploy
+          if git diff --cached --quiet; then
+            echo "deploy branch already uses ${DIGEST}"
+            exit 0
+          fi
+
+          git commit -m "deploy: pin ${DIGEST} [skip ci]"
+          git push --force origin deploy

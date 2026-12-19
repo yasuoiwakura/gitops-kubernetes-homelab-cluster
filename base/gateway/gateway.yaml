@@ -3,6 +3,11 @@ kind: Gateway
 metadata:
   name: default
   namespace: default
+  annotations:
+    # The Gateway listener is port 80 but exposed via NGF NodePort 30080;
+    # ArgoCD's auto-detected URL would omit the NodePort. No app UI is bound
+    # to the Gateway itself, so suppress the misleading auto link.
+    argocd.argoproj.io/ignore-default-links: "true"
 spec:
   gatewayClassName: nginx
   listeners:

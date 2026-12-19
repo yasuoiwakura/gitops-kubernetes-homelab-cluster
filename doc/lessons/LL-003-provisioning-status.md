@@ -20,7 +20,7 @@ evidence:
 
 ## Kurzfassung
 
-Beim Login möchte ich wissen ob und wie weit die MaschineBetriebsbereit ist - auf einem ausgelasteten homelab host Hypervisor ohne Golden Image können das schon mal 30 Minuten pro VM sein.
+Beim Login möchte ich wissen ob und wie weit die MaschineBetriebsbereit ist - auf einem ausgelasteten HomelabBox Hypervisor ohne Golden Image können das schon mal 30 Minuten pro VM sein.
 
 - `provision-status` ist ein per Cloud-init in die VM geschriebenes
   Shell-Script, das Fortschritt und Dauer der VM-Provisionierung sowie die

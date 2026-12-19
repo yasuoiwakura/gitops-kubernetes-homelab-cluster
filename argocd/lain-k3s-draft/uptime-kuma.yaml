@@ -3,6 +3,13 @@ kind: Application
 metadata:
   name: uptime-kuma
   namespace: argocd
+  labels:
+    app.kubernetes.io/name: uptime-kuma
+    app.kubernetes.io/part-of: lain-k3s-draft
+    homelab.example.com/exposure: internal
+    homelab.example.com/interface: web
+    homelab.example.com/state: stateful
+    homelab.example.com/category: infra
   annotations:
     link.argocd.argoproj.io/external-link: http://203.0.113.10:30001
 spec:

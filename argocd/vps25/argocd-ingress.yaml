@@ -9,6 +9,12 @@ metadata:
   namespace: argocd
   labels:
     app.kubernetes.io/name: argocd
+  annotations:
+    # Hostless path Ingress: without these ArgoCD derives
+    # http://<Traefik-LB-IP>/argocd from the Ingress status instead of the
+    # public k3s.example.com/argocd route.
+    argocd.argoproj.io/ignore-default-links: "true"
+    link.argocd.argoproj.io/external-link: https://k3s.example.com/argocd/
 spec:
   ingressClassName: traefik
   rules:

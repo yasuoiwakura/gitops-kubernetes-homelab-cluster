@@ -10,10 +10,11 @@
 This is a selective export of a private productive Kubernetes GitOps HomeLab repo.
 It features
 - sanitized example configurations and
+- re-usable spinoffs (provision/migration/bootstrap scripts)
 - curated retrospectives in [`doc/lessons/`](doc/lessons/)
-- usable spinoffs (provision/migration/bootstrap scripts)
 
-Updates are exported with a delay.
+Updates are exported with a delay, plus docs vs. code might be out of sync.
+Feel free to ask if you need to use or understand parts of it.
 
 ## Quick Start
 
@@ -61,12 +62,14 @@ k8s-apps/
 │   ├── root.vps25.yaml           # Root app for the Strato VPS
 │   ├── lain-k3s-draft/           # k3s cluster
 │   ├── k8s-lain/                 # kubeadm cluster (gateway/ = API gateway apps)
-│   └── vps25/                    # vps25 apps (runner, buildkit, mittag)
+│   └── vps25/                    # vps25 apps (runner, buildkit, mittag, dwe)
 ├── provision/
 │   ├── provision-pve-lxc.sh      # LXC provisioning (k3s, optional ArgoCD)
 │   ├── default-lxc.conf          # working generic LXC config
 │   ├── bootstrap/argocd.sh       # ArgoCD bootstrap for existing clusters
+│   ├── bootstrap/k3s-update.sh   # Manual k3s binary update (server/agent)
 │   └── pve/k8s-vm/               # VM provisioning (kubeadm + cloud-init)
+├── templates/                    # Copy-paste templates: app manifests, namespaces, deploy-branch CI, registry secrets
 └── doc/                          # Documentation
 ```
 
@@ -95,13 +98,18 @@ k8s-apps/
 | Ollama Bridge | `ollama-bridge` | 30008 | OpenAI ↔ Ollama API proxy |
 | Gitea Runner | `gitea-runner` | – | Gitea Actions runner with native K8s job pods and BuildKit |
 | BuildKit | `buildkit` | – | Central image builder for Gitea Actions |
-| Mittagstisch | `mittag` | – | UI under `/mittag`; manifests in `YOUR_USER/mittag` (`deploy` branch) |
+| Mittagstisch | `mittag` | – | UI on its own host (canonical URL); manifests in `YOUR_USER/mittag` (`deploy` branch) |
 | YouTube Link Cleaner | `youtube-cleaner` | – | Cleans YouTube tracking links in Discord/Matrix; app-owned `deploy` branch, see [`doc/discord-matrix-link-cleaner.md`](doc/discord-matrix-link-cleaner.md) |
+| DWE (docker-watch-exploits) | `dwe` | – | Docker image/app version CVE report; app-owned `deploy` branch, prefix `/cve` |
 | NGINX Gateway Fabric | `nginx-gateway` | 30080 (HTTP data plane) | Gateway API implementation |
 
 > App-owned deployments (e.g. Mittagstisch, YouTube Link Cleaner) keep their Kustomize base and
 > overlay in the application repository. This repo keeps only the ArgoCD
 > Application and the cluster-wide conventions.
+>
+> Ready-to-copy templates for plain Docker images, app-owned `deploy` branches,
+> root-app-owned namespaces/Pod Security and registry pull/push Secrets live in
+> [`templates/`](templates/README.md).
 
 ## Feature Status
 

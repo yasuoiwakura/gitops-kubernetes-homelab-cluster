@@ -1,0 +1,67 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dwe
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: dwe
+    app.kubernetes.io/part-of: vps25
+    homelab.example.com/exposure: public
+    homelab.example.com/interface: web
+    homelab.example.com/state: stateful
+    homelab.example.com/category: dev
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR_USER/docker-watch-exploits.git
+    path: deploy/overlays/vps25
+    targetRevision: deploy
+    kustomize:
+      patches:
+        # Instanz-Domain: App-Repo haelt nur einen Beispiel-Host; Docker-Traefik
+        # (ingressClassName traefik-edge) liest die Ingress und holt TLS per ACME.
+        # Der parallele Pfad-Zugriff /cve (traefik/k3s) bleibt im App-Branch.
+        #
+        # Der Host-Router liegt hinter der zentralen Authentik-Middleware aus
+        # dem Docker-Traefik-File-Provider (authentik@file).
+        - target:
+            group: networking.k8s.io
+            version: v1
+            kind: Ingress
+            name: dwe-host
+          patch: |-
+            - op: replace
+              path: /spec/rules/0/host
+              value: cve.example.com
+            - op: add
+              path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+              value: authentik@file
+            - op: add
+              path: /metadata/annotations/argocd.argoproj.io~1ignore-default-links
+              value: "true"
+            - op: add
+              path: /metadata/annotations/link.argocd.argoproj.io~1external-link
+              value: https://cve.example.com
+
+        # Path Ingress is hostless (class traefik); its Ingress status advertises
+        # the Traefik LB node IP. Suppress ArgoCD's auto link and add the real URL.
+        - target:
+            group: networking.k8s.io
+            version: v1
+            kind: Ingress
+            name: dwe-path
+          patch: |-
+            apiVersion: networking.k8s.io/v1
+            kind: Ingress
+            metadata:
+              name: dwe-path
+              annotations:
+                argocd.argoproj.io/ignore-default-links: "true"
+                link.argocd.argoproj.io/external-link: https://k3s.example.com/cve/
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dwe
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

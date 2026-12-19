@@ -1,0 +1,129 @@
+# Namespace-neutral: no metadata.namespace here; ArgoCD's destination.namespace
+# assigns the instance namespace. The Namespace object is owned by the root app.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: __APP__
+  labels:
+    app.kubernetes.io/name: __APP__
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    # Recreate avoids two pods writing to the same RWO volume (SQLite, data).
+    # Use RollingUpdate for stateless, replicated services.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: __APP__
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: __APP__
+      annotations:
+        # Hint only, not enforced. Keep/adapt only when the Deployment
+        # references a Secret; remove annotation and secretRef when no Secret
+        # is used. Secrets are created out of band in namespace __NAMESPACE__.
+        example.com/required-secrets: "__APP__-secrets"
+        # Required keys: APP_API_TOKEN (example)
+        #
+        # kubectl -n __NAMESPACE__ create secret generic __APP__-secrets \
+        #   --from-literal=APP_API_TOKEN='<token>' \
+        #   --dry-run=client -o yaml | kubectl apply -n __NAMESPACE__ -f -
+        #
+        # kubectl -n __NAMESPACE__ rollout restart deploy/__APP__
+    spec:
+      # imagePullSecrets is namespace-local and only needed for private images.
+      # The Secret must exist in namespace __NAMESPACE__ and its --docker-server
+      # must match the image reference host exactly. See templates/secrets/README.md.
+      # Public images (e.g. public GHCR packages) need no pull Secret.
+      # imagePullSecrets:
+      #   - name: gitea-pull
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        # Assumes a non-root image with UID/GID 10001. Adjust or remove where
+        # the image requires it (see README "Adapt before use").
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: __APP__
+          # Plain image: pin tag + digest here or in the overlay images: entry.
+          # App-owned deploy: CI pins the immutable digest in the overlay on
+          # the generated deploy branch. Never use :latest in synced manifests.
+          # cr.example.com is the vps25 public pull host. It is redundant to the
+          # Gitea Actions variable REGISTRY_PULL_HOST (authoritative, may change
+          # remotely); the workflow fails if the variable is missing/mismatched.
+          image: cr.example.com/__OWNER__/__REPO__:1.0.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: __APP__-config
+            # Optional app Secret, created out of band (see annotations above).
+            # Required keys: APP_API_TOKEN (example)
+            #
+            # kubectl -n __NAMESPACE__ create secret generic __APP__-secrets \
+            #   --from-literal=APP_API_TOKEN='<token>' \
+            #   --dry-run=client -o yaml | kubectl apply -n __NAMESPACE__ -f -
+            #
+            # Restart after changing the Secret or ConfigMap:
+            #   kubectl -n __NAMESPACE__ rollout restart deploy/__APP__
+            # - secretRef:
+            #     name: __APP__-secrets
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          # Adapt paths/ports to the image; use tcpSocket/exec or remove probes
+          # if the image has no HTTP health endpoint.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            # Stateful apps: mount the PVC here (see pvc.yaml.example).
+            # - name: data
+            #   mountPath: /data
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+        # - name: data
+        #   persistentVolumeClaim:
+        #     claimName: __APP__-data

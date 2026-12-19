@@ -4,7 +4,12 @@ metadata:
   name: youtube-cleaner
   namespace: argocd
   labels:
-    app.kubernetes.io/part-of: youtube-cleaner
+    app.kubernetes.io/name: youtube-cleaner
+    app.kubernetes.io/part-of: vps25
+    homelab.example.com/exposure: cluster-only
+    homelab.example.com/interface: worker
+    homelab.example.com/state: stateless
+    homelab.example.com/category: personal
 spec:
   project: default
   # Shown in the ArgoCD UI under "Info". Kept out of metadata.annotations
@@ -74,6 +79,7 @@ spec:
               HEALTH_HOST: "0.0.0.0"
               HEALTH_PORT: "8080"
               LOG_LEVEL: "DEBUG"
+              REPLY_HEADER: "stay private 🤫 use this link instead:"
   destination:
     server: https://kubernetes.default.svc
     namespace: youtube-cleaner

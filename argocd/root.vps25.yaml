@@ -4,7 +4,12 @@ metadata:
   name: root-vps25
   namespace: argocd
   labels:
+    app.kubernetes.io/name: root-vps25
     app.kubernetes.io/part-of: vps25
+    homelab.example.com/exposure: cluster-only
+    homelab.example.com/interface: config
+    homelab.example.com/state: stateless
+    homelab.example.com/category: admin
 spec:
   project: default
   # Shown in the ArgoCD UI under "Info" for the root app.

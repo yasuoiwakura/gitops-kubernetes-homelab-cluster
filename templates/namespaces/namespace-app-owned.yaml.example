@@ -1,0 +1,26 @@
+# OPTIONAL EXCEPTION / RISK: app-owned Namespace inside an app-owned deploy branch.
+#
+# Standard: the cluster root app owns the Namespace (namespace.yaml copied to
+# k8s-apps/argocd/<cluster>/namespaces/<namespace>.yaml). Only use this variant
+# when an explicit exception is wanted. To use it:
+#   1. Copy to deploy/base/namespace.yaml in the app repo.
+#   2. Add "- namespace.yaml" under resources: in deploy/base/kustomization.yaml.
+#   3. Accept the deletion/ownership risk: the app repo then owns a cluster-scoped
+#      object; deleting/pruning the Application can delete the Namespace and
+#      everything inside it unless the protection annotations below remain.
+#      Multiple deployments of the same app repo in different namespaces are
+#      not possible without separate namespace overlays/branches.
+# The Prune=false,Delete=false annotations below protect the Namespace (and
+# out-of-band Secrets/PVCs) from automatic ArgoCD deletion; cleanup is manual.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: __NAMESPACE__
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/name: __APP__
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline

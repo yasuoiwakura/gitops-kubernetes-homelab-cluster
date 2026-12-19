@@ -1,0 +1,37 @@
+# ArgoCD Application – central manifests in k8s-apps (plain image or
+# non-app-owned). Copy to k8s-apps/argocd/<cluster>/<app>.yaml and replace
+# placeholders. Namespace ownership, optional spec.info and patches: ./README.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: __APP__
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: __APP__
+    app.kubernetes.io/part-of: __CLUSTER__
+    # UI filter taxonomy: replace prefix with your own domain, pick values from
+    # the allowed sets documented in ./README.md (ArgoCD labels).
+    homelab.example.com/exposure: __EXPOSURE__    # public | internal | cluster-only
+    homelab.example.com/interface: __INTERFACE__  # web | api | worker | datastore | config
+    homelab.example.com/state: __STATE__          # stateful | stateless
+    homelab.example.com/category: __CATEGORY__    # infra | dev | admin | personal
+  # annotations:
+  #   argocd.argoproj.io/sync-wave: "-1"   # only when sync order matters
+spec:
+  project: default
+  source:
+    # Same repository that holds this Application (private Gitea over SSH or
+    # public GitHub over HTTPS). The overlay lives under overlays/<cluster>/<app>.
+    repoURL: ssh://git@__GIT_HOST__:222/__OWNER__/k8s-apps.git
+    path: overlays/__CLUSTER__/__APP__
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    # Root app owns the Namespace (argocd/<cluster>/namespaces); this assigns
+    # the instance namespace to the namespace-neutral manifests. No
+    # CreateNamespace=true (see templates/namespaces/README.md).
+    namespace: __NAMESPACE__
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

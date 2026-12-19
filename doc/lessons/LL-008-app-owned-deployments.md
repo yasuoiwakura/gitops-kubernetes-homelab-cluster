@@ -127,6 +127,21 @@ Die Parametrierung wandert damit ohne Zwischenebene vom GitOps ins Monorepo, was
   fehlt.
 - **Quelle:** App-Repo und Betriebsnotizen (2026-12-15).
 
+## Nachtrag 2026-12-19 – SBOM/Provenance im App-owned CI-Template
+
+- **App-owned CI-Template (Gitea) setzt seit 2026-12-18 `provenance: mode=max` + `sbom: true`**
+  im Build-Step; das GitHub-Template hat beides für Nicht-PR-Pushes bereits. Für App-Repos,
+  die vorher kopiert wurden (z. B. DWE), müssen die zwei Zeilen ins App-Repo nachgezogen
+  werden. Der Build-/Deploy-Vertrag ändert sich nicht: `build` pusht, der `deploy`-Job pinnt
+  weiter den von `build-push-action` gelieferten Digest im `deploy`-Branch.
+- **Registry-/Digest-Wirkung:** Die Attestation-Manifeste liegen im Image-Index in derselben
+  Registry; Pull-Secrets/Manifeste bleiben unverändert. Der Tag löst auf einen Index mit
+  `linux/amd64`-Manifest plus `unknown/unknown`-Attestation-Manifest auf (nicht als Plattform
+  interpretieren; der Index-Digest wird gepinnt, der Plattform-Digest ist Attestation-Subject).
+- **Grenzen:** Attestations sind unsigniert; `mode=max` legt Build-Args offen (keine Secrets
+  als Build-Args). Die Gitea-Registry muss Attestation-Manifeste akzeptieren; vorab per
+  Test-Push prüfen. Details/Befunde in LL-015 und `templates/SBOM-WORKFLOW-PROPOSAL.md`.
+
 ## Evidenz (Commits/Dateien)
 
 - **Dateien:** `argocd/vps25/mittag.yaml`, `argocd/vps25/youtube-cleaner.yaml`, `argocd/root.vps25.yaml`, `doc/discord-matrix-link-cleaner.md`, `doc/gitea-runner.md`, `README.md`, `SPEC.md`; ergänzend nicht-öffentliche Betriebsnotizen.

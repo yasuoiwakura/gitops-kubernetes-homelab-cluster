@@ -4,7 +4,12 @@ metadata:
   name: buildkit
   namespace: argocd
   labels:
-    app.kubernetes.io/part-of: buildkit
+    app.kubernetes.io/name: buildkit
+    app.kubernetes.io/part-of: vps25
+    homelab.example.com/exposure: cluster-only
+    homelab.example.com/interface: worker
+    homelab.example.com/state: stateful
+    homelab.example.com/category: dev
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:

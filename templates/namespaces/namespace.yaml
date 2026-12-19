@@ -1,0 +1,23 @@
+# Standard: the cluster root app owns the Namespace.
+# Copy to k8s-apps/argocd/<cluster>/namespaces/<namespace>.yaml.
+# The root app uses a Directory source with recurse: true, so plain YAML is
+# picked up alongside its Application CRs (no Kustomize needed).
+# Replace placeholders and adjust Pod Security labels (see README.md).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: __NAMESPACE__
+  annotations:
+    # Root app applies the Namespace before its child Applications (default
+    # wave 0; infrastructure apps may use e.g. -1) and before workloads.
+    argocd.argoproj.io/sync-wave: "-10"
+    # Do not auto-delete the Namespace (and out-of-band Secrets/PVCs) when the
+    # manifest is removed or the Application is deleted. Cleanup is manual.
+    # Prune=false makes the root app show OutOfSync after removing the
+    # manifest; that is intentional so Secrets/PVCs are not wiped automatically.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/name: __APP__
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline

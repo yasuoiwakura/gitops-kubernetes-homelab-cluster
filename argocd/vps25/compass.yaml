@@ -1,0 +1,53 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: compass
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: compass
+    app.kubernetes.io/part-of: vps25
+    homelab.example.com/exposure: public
+    homelab.example.com/interface: web
+    homelab.example.com/state: stateless
+    homelab.example.com/category: admin
+  # Required Secret: compass-fed-auth in namespace compass.
+  # The key password holds the Basic-Auth password for user "fed"
+  # (e.g. from ./tools/genkey-caddy-basicauth.sh -u fed; never in Git).
+  # Without it the compass pod stays in CreateContainerConfigError.
+  #
+  # read -rsp 'Password for fed: ' COMPASS_FED_PASSWORD; echo
+  # kubectl -n compass create secret generic compass-fed-auth \
+  #   --dry-run=client -o yaml \
+  #   --from-literal=password="$COMPASS_FED_PASSWORD" | kubectl apply -f -
+  # unset COMPASS_FED_PASSWORD
+  # kubectl -n compass rollout restart deploy/compass
+spec:
+  project: default
+  info:
+    - name: Required Secret
+      value: >-
+        compass-fed-auth in namespace compass (key: password = Basic-Auth
+        password for user fed, e.g. from tools/genkey-caddy-basicauth.sh -u fed).
+        Without it the pod stays in CreateContainerConfigError.
+    - name: Create/update secret
+      value: >-
+        read -rsp 'Password for fed: ' COMPASS_FED_PASSWORD; echo;
+        kubectl -n compass create secret generic compass-fed-auth
+        --dry-run=client -o yaml
+        --from-literal=password="$COMPASS_FED_PASSWORD" | kubectl apply -f -;
+        unset COMPASS_FED_PASSWORD
+    - name: Restart after secret change
+      value: kubectl -n compass rollout restart deploy/compass
+    - name: Federation endpoint
+      value: https://compass.fed.example.com/api/services
+  source:
+    repoURL: https://github.com/yasuoiwakura/gitops-kubernetes-homelab-cluster.git
+    path: overlays/vps25/compass
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: compass
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

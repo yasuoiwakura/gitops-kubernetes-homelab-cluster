@@ -235,7 +235,7 @@ argocd repo add https://github.com/yasuoiwakura/gitops-kubernetes-homelab-cluste
 
 Before `repo add`, the SSH host key of Gitea must be trusted:
 ```bash
-ssh-keyscan -p 22 github.com | argocd cert add-ssh --batch --upsert
+ssh-keyscan -p 22 gitserver.tld | argocd cert add-ssh --batch --upsert
 ```
 
 Then restart the repo server to load the new key:

@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  # Exactly one image entry. The CI deploy job replaces the newTag line on the
+  # generated deploy branch with a provenance comment and a digest line, e.g.:
+  #
+  #   # pinned 2026-12-16T12:00:00Z: commit abcdef123456 on branch main
+  #   digest: sha256:<64-hex-digest>
+  #
+  # This name is the Kubernetes PULL host (cr.example.com on vps25), not the
+  # CI/BuildKit push endpoint (Gitea Actions variable REGISTRY_PUSH_HOST on
+  # private builds). For private Gitea both are the same registry, so the
+  # manifest digest is identical. cr.example.com is redundant to the Gitea
+  # Actions variable REGISTRY_PULL_HOST (authoritative, may change remotely);
+  # the build job validates this entry against the variable and fails if it is
+  # missing or mismatched. Plain images: pin tag + digest manually;
+  # never use :latest in synced manifests.
+  - name: cr.example.com/__OWNER__/__REPO__
+    newTag: 1.0.0
+    # digest: sha256:<64-hex-digest>

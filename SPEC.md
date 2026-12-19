@@ -63,8 +63,15 @@ k8s-apps/
 │   ├── example.conf              # Documented LXC template
 │   ├── bootstrap/
 │   │   ├── argocd.sh             # ArgoCD bootstrap for existing clusters
+│   │   ├── k3s-update.sh         # Manual k3s binary update (server/agent)
 │   │   └── example-argocd.conf   # Generic bootstrap config
 │   └── pve/k8s-vm/               # VM provisioning (kubeadm + cloud-init)
+├── templates/
+│   ├── README.md                 # Decision table, placeholders, copy recipes, canonical contract
+│   ├── namespaces/               # Root-app-owned Namespace template (app-owned exception) + Pod Security
+│   ├── app/                      # Manifests for any container image (+ compose/.env.gitops, ArgoCD apps)
+│   ├── deploy-branch/            # Optional CI: GitHub/GHCR and Gitea/BuildKit/CR workflows
+│   └── secrets/                  # Registry pull/push Secrets, cross-namespace options
 ├── doc/
 │   ├── lxc-k3s.md                # Manual LXC guide
 │   ├── gitea-runner.md           # Gitea Actions runner on Kubernetes
@@ -84,6 +91,14 @@ k8s-apps/
   `overlays/` in the application repository and publish a generated `deploy`
   branch with an immutable image digest. This repo then only keeps the ArgoCD
   Application and the cluster-wide conventions.
+- **`templates/`** – copy-paste starting points split by concern: root-app-owned
+  Namespaces (wave `-10`, `Prune=false,Delete=false`; app-owned Namespace only
+  as documented exception) and Pod Security guidance, namespace-neutral manifests for any container
+  image with unambiguous placeholders (`__APP__`, `__NAMESPACE__`, `__CLUSTER__`,
+  ...; plain image or app-owned, optionally with `compose.yml`/`.env.gitops`),
+  optional deploy-branch CI workflows, and registry pull/push secret guidance
+  (including cross-namespace options). The generated-branch contract is
+  documented canonically only in `templates/README.md`.
 - **Each app lives in its own namespace** (`destination.namespace: <app>`).
 - **New cluster** = new overlay + new `argocd/<cluster>/` directory + root app.
 
@@ -128,6 +143,11 @@ branch. ArgoCD tracks that branch; the image tag is never `latest` in the
 synced manifest.
 
 ## Adding a New App (Existing Cluster)
+
+Start from [`templates/README.md`](templates/README.md): copy the manifest
+skeleton from `templates/app/` (also for plain Docker images, optionally with
+`compose.yml`/`.env.gitops`) and, for app-owned repositories, the matching
+workflow from `templates/deploy-branch/`.
 
 1. Create `base/<app>/`: `deployment.yaml`, `service.yaml`, `kustomization.yaml`.
 2. Create `overlays/<cluster>/<app>/`: `kustomization.yaml` + `patches/`.

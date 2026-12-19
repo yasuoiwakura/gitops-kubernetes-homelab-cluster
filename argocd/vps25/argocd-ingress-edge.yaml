@@ -1,0 +1,44 @@
+# Additional transitional host route for ArgoCD via Docker-Traefik.
+# The existing hostless k3s-Traefik Ingress (argocd-ingress.yaml) stays in
+# place, so ArgoCD remains reachable on both paths while --rootpath=/argocd
+# is unchanged:
+#   https://k3s.example.com/argocd/    (k3s Traefik, existing)
+#   https://argocd.example.com/argocd/ (Docker Traefik, this Ingress)
+#
+# Docker-Traefik reads Ingresses with ingressClass "traefik-edge".
+# Compass discovers the host from this Ingress and uses the annotations below.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd-edge
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: leresolver
+    traefik.ingress.kubernetes.io/router.middlewares: authentik@file
+    # Explicit ArgoCD external link instead of http:// Ingress auto-detection.
+    argocd.argoproj.io/ignore-default-links: "true"
+    link.argocd.argoproj.io/external-link: https://argocd.example.com/argocd/
+    # Compass Kubernetes source annotations (Ingress metadata).
+    compass.adinhodovic.com/name: ArgoCD
+    compass.adinhodovic.com/urls: https://argocd.example.com/argocd/
+    compass.adinhodovic.com/description: GitOps controller
+    compass.adinhodovic.com/icon: dashboardicons:argo-cd
+    compass.adinhodovic.com/primary-tag: admin
+    compass.adinhodovic.com/tags: admin,gitops,infra
+spec:
+  ingressClassName: traefik-edge
+  rules:
+    - host: argocd.example.com
+      http:
+        paths:
+          - path: /argocd
+            pathType: Prefix
+            backend:
+              service:
+                name: argocd-server
+                port:
+                  number: 80

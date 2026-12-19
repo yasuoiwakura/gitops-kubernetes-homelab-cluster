@@ -4,7 +4,12 @@ metadata:
   name: mittag
   namespace: argocd
   labels:
-    app.kubernetes.io/part-of: mittag
+    app.kubernetes.io/name: mittag
+    app.kubernetes.io/part-of: vps25
+    homelab.example.com/exposure: public
+    homelab.example.com/interface: web
+    homelab.example.com/state: stateful
+    homelab.example.com/category: personal
   annotations:
     # Runbook hint. The key belongs to the dedicated Gitea user vps25 and is
     # registered once in ArgoCD as a repo-creds Secret (URL prefix), not as
@@ -40,6 +45,8 @@ spec:
     kustomize:
       patches:
         # Real public host for the native Ingress that Docker-Traefik reads.
+        # Explicit ArgoCD link annotations: Traefik handles TLS via annotations
+        # (no spec.tls), so ArgoCD would otherwise infer an http:// URL.
         - target:
             group: networking.k8s.io
             version: v1
@@ -49,7 +56,31 @@ spec:
           patch: |-
             - op: replace
               path: /spec/rules/0/host
-              value: mittag.example.com
+              value: lunch.example.com
+            - op: add
+              path: /metadata/annotations/argocd.argoproj.io~1ignore-default-links
+              value: "true"
+            - op: add
+              path: /metadata/annotations/link.argocd.argoproj.io~1external-link
+              value: https://lunch.example.com
+
+        # The hostless path Ingress (class traefik, legacy /mittag access) would
+        # otherwise advertise the Traefik LB node IP in ArgoCD. Mittag has its
+        # own subdomain, so suppress the auto link and do not add a path link.
+        - target:
+            group: networking.k8s.io
+            version: v1
+            kind: Ingress
+            name: mittag
+            namespace: mittag
+          patch: |-
+            apiVersion: networking.k8s.io/v1
+            kind: Ingress
+            metadata:
+              name: mittag
+              namespace: mittag
+              annotations:
+                argocd.argoproj.io/ignore-default-links: "true"
 
         # Real public URL for push/feed links. The app derives its base path
         # per request from X-Forwarded-Prefix; this is the canonical URL.
@@ -72,7 +103,7 @@ spec:
                     - name: mittag
                       env:
                         - name: GUMPERT_PUBLIC_URL
-                          value: https://mittag.example.com
+                          value: https://lunch.example.com
 
   destination:
     server: https://kubernetes.default.svc

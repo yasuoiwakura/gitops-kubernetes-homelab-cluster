@@ -206,6 +206,10 @@ instead of this GitOps repo. The application's CI then publishes a generated
 ArgoCD tracks the app repository and that branch. The GitOps repo keeps only
 the ArgoCD Application plus cluster-wide conventions.
 
+Ready-to-copy templates for the manifests, both deploy-branch workflows
+(GitHub/GHCR and Gitea/BuildKit/registry) and registry pull/push secrets live
+in [`templates/`](../templates/README.md).
+
 Requirements:
 
 - ArgoCD needs read access to the app repository: either a read-only deploy

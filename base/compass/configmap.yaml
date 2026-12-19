@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: compass-config
+  labels:
+    app.kubernetes.io/name: compass
+data:
+  compass.yaml: |
+    organization:
+      name: Homelab vps25
+      description: Services discovered on vps25 (Docker and k3s).
+    ui:
+      default_group_by: source
+      primary_color: "#2563eb"
+
+    # Ingress uses authentik@file; Traefik forwards the X-authentik-* headers.
+    auth:
+      required: true
+      user_header: X-authentik-username
+      email_header: X-authentik-email
+      groups_header: X-authentik-groups
+      trusted_proxies:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 127.0.0.1/32
+
+    debug:
+      enabled: false
+
+    services:
+      filters:
+        exclude_url_patterns: []
+        dedupe_www: true
+        exclude_wildcard_hosts: true
+      sources:
+        - type: docker
+          # UI renders "<Type> · <Name>": Docker · vps.example.com
+          name: vps.example.com
+          refresh_interval: 2m
+          docker:
+            host: tcp://127.0.0.1:2375
+            auto_discover_all: true
+            include_stopped: false
+            url_scheme: https
+
+        - type: kubernetes
+          # UI renders "<Type> · <Name>": Kubernetes · vps.example.com
+          name: vps.example.com
+          refresh_interval: 2m
+          kubernetes:
+            namespaces: []
+            auto_discover_all: true
+
+        # Federated Homelab Compass (example.com) read-only /api/services feed.
+        # Basic auth user "fed"; password comes from Secret compass-fed-auth
+        # (key: password); the deployment builds the Authorization header in memory.
+        # Point of failure if the Secret is missing: deployment.yaml, env COMPASS_FED_PASSWORD.
+        - type: api
+          # UI renders "<Type> · <Name>": API · example.com
+          name: example.com
+          tags: [homelab, somecity]
+          refresh_interval: 5m
+          endpoint: https://compass.fed.example.com/api/services
+          headers:
+            Authorization: ${COMPASS_FED_AUTHORIZATION}
+          mapping:
+            items_path: services
+            fields:
+              name: name
+              url: url
+              description: description
+              icon: icon
+              primary_tag: primary_tag

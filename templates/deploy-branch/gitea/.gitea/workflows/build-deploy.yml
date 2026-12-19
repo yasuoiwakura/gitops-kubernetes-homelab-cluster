@@ -1,0 +1,303 @@
+# Build/test with the central BuildKit daemon (remote buildx driver) and
+# publish the generated `deploy` branch with the immutable image digest pinned
+# for ArgoCD.
+#
+# The Gitea runner uses the native Kubernetes backend: job pods are
+# unprivileged and have no Docker daemon. Node actions such as
+# docker/setup-buildx-action and docker/build-push-action are supported; Docker
+# actions (runs.using: docker) and docker:// steps are not. Actions use tested
+# major tags here (Gitea Actions resolves Node actions from them); the GitHub
+# variant pins commit SHAs (see ../README.md).
+#
+# Required Gitea Actions configuration (not stored in this file):
+#   Variable REGISTRY_PUSH_HOST  internal registry push endpoint host:port
+#                                (user/org default; a repository variable with
+#                                the same name overrides it for special cases)
+#   Variable REGISTRY_PULL_HOST  public registry pull host (vps25: cr.example.com;
+#                                redundant to the template/manifest literals, but
+#                                authoritative and may change remotely)
+#   Secret   REGISTRY_TOKEN      Gitea PAT, scope write:package (never the
+#                                read:package pull token)
+# The build job validates all first and fails with a specific message naming
+# the missing variable/secret. It never falls back to the repo literal if
+# REGISTRY_PULL_HOST is missing or mismatched.
+#
+# Replace placeholders from templates/README.md: __CLUSTER__, __GIT_HOST__,
+# test TODO. The overlay images[].name uses the concrete pull host (vps25:
+# cr.example.com), not this push endpoint; both are the same Gitea registry, so
+# the manifest digest is identical. BuildKit is configured with
+# [registry."<push-host>"] http=true, insecure=true; the Docker config is
+# written manually because `docker login` would try HTTPS.
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Additional image tag (optional, e.g. dev or test-1)"
+        required: false
+        default: ""
+
+# Only the deploy job needs repository write access. The build job only reads
+# the repository and uses the registry token for the image push.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # TODO: replace with the project's lint/test steps.
+      - name: Run tests
+        run: |
+          set -euo pipefail
+          echo "TODO: replace with the project test command"
+
+  # Build and image push are one job: with the remote BuildKit driver,
+  # BuildKit builds and pushes in the same invocation. This job has no
+  # repository write access; only the deploy job gets it.
+  build:
+    name: Build and push image
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # Internal push endpoint (plain HTTP, same Gitea registry as the public
+      # TLS pull hostname in the Kubernetes overlay). Comes from the Gitea
+      # Actions variable REGISTRY_PUSH_HOST (user/org default, repository
+      # variable overrides). No fallback on purpose: missing config must fail.
+      REGISTRY: ${{ vars.REGISTRY_PUSH_HOST }}
+      # Public pull host from Gitea Actions variable. Redundant to the manifest
+      # literals (cr.example.com on vps25), but authoritative; no repo fallback.
+      REGISTRY_PULL_HOST: ${{ vars.REGISTRY_PULL_HOST }}
+      # vps25 default; adapt if your BuildKit Service differs.
+      BUILDKIT_HOST: tcp://buildkitd.buildkit.svc.cluster.local:1234
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - name: Validate required CI configuration
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "${REGISTRY:-}" ]; then
+            echo "::error::Required Gitea Actions variable REGISTRY_PUSH_HOST is missing. Define it as a user/organization variable (default for this cluster's private builds) or as a repository variable override with the internal registry push endpoint host:port." >&2
+            missing=1
+          fi
+          if [ -z "${REGISTRY_PULL_HOST:-}" ]; then
+            echo "::error::Required Gitea Actions variable REGISTRY_PULL_HOST is missing. Define it as a user/organization variable (vps25: cr.example.com) or as a repository variable override. No fallback to the literal in the repository." >&2
+            missing=1
+          fi
+          if [ -z "${REGISTRY_TOKEN:-}" ]; then
+            echo "::error::Required Gitea Actions secret REGISTRY_TOKEN is missing. Add a Gitea PAT with scope write:package as a repository or organization Actions secret." >&2
+            missing=1
+          fi
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate pull host in manifests
+        run: |
+          set -euo pipefail
+          python3 - "$REGISTRY_PULL_HOST" "$GITHUB_REPOSITORY" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          pull_host = sys.argv[1].strip().lower()
+          repo = sys.argv[2].strip().lower()
+          expected = f"{pull_host}/{repo}"
+
+          overlay = Path("deploy/overlays/__CLUSTER__/kustomization.yaml").read_text(encoding="utf-8")
+          names = re.findall(r"^\s*-\s+name:\s*(\S+)", overlay, re.M)
+          if names != [expected]:
+              sys.exit(
+                  f"::error::Overlay images[].name {names} does not match Gitea Actions "
+                  f"variable REGISTRY_PULL_HOST (expected ['{expected}']). Update the "
+                  "overlay or the variable; no fallback to repo literals."
+              )
+
+          deployment = Path("deploy/base/deployment.yaml").read_text(encoding="utf-8")
+          if not re.search(rf"^\s*image:\s*{re.escape(expected)}(?::|@)", deployment, re.M):
+              sys.exit(
+                  f"::error::deploy/base/deployment.yaml image does not use expected pull "
+                  f"image '{expected}'. Update the manifest or the variable; no fallback "
+                  "to repo literals."
+              )
+          print("pull host validated:", expected)
+          PY
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver: remote
+          endpoint: ${{ env.BUILDKIT_HOST }}
+
+      - name: Registry auth
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$REGISTRY_TOKEN" | tr -d '\r\n')"
+          mkdir -p "$HOME/.docker"
+          auth="$(printf '%s:%s' "$REGISTRY_USER" "$token" | base64 | tr -d '\n')"
+          cat > "$HOME/.docker/config.json" <<EOF
+          {
+            "auths": {
+              "${REGISTRY}": {
+                "auth": "$auth"
+              }
+            }
+          }
+          EOF
+
+      - name: Prepare tags
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          image="$(printf '%s/%s' "$REGISTRY" "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          short_sha="$(printf '%s' "$GITHUB_SHA" | cut -c1-12)"
+          tags="$image:sha-$short_sha"
+
+          case "$GITHUB_REF" in
+            refs/heads/main) tags="$tags,$image:main,$image:latest" ;;
+            refs/heads/dev)  tags="$tags,$image:dev" ;;
+            refs/tags/*)     tags="$tags,$image:${GITHUB_REF#refs/tags/}" ;;
+          esac
+
+          if [ -n "${INPUT_TAG:-}" ]; then
+            tags="$tags,$image:$INPUT_TAG"
+          fi
+
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          # BuildKit attestations bound to the image digest: SLSA provenance
+          # (max: includes build args, so never pass secrets as build-args)
+          # and an SPDX SBOM of the built image. Stored in the image index in
+          # the Gitea registry; if a registry rejects attestation manifests,
+          # set both to false (see templates/SBOM-WORKFLOW-PROPOSAL.md).
+          provenance: mode=max
+          sbom: true
+
+  # The deploy branch is a generated artifact: it contains only deploy/ from
+  # the commit that was just built and pins the immutable image digest. ArgoCD
+  # watches this branch. Never edit it by hand and do not protect it.
+  deploy:
+    name: Publish deploy branch
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pin image on deploy branch
+        env:
+          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+          SOURCE_SHA: ${{ github.sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          if [ -z "${IMAGE_DIGEST:-}" ]; then
+            echo "Build did not produce an image digest" >&2
+            exit 1
+          fi
+
+          kustomization="deploy/overlays/__CLUSTER__/kustomization.yaml"
+
+          git config user.name "Gitea Actions"
+          git config user.email "actions@__GIT_HOST__"
+          git config commit.gpgsign false
+
+          # Do not let a delayed or manually re-run workflow move the deploy
+          # branch backwards after main has advanced.
+          main_sha="$(git ls-remote --heads origin refs/heads/main | cut -f1)"
+          if [ "${main_sha}" != "${SOURCE_SHA}" ]; then
+            echo "main is at ${main_sha}; skipping stale deploy of ${SOURCE_SHA}"
+            exit 0
+          fi
+
+          if git ls-remote --exit-code --heads origin refs/heads/deploy >/dev/null 2>&1; then
+            git fetch origin refs/heads/deploy
+            git checkout -B deploy FETCH_HEAD
+          else
+            rc=$?
+            if [ "${rc}" -ne 2 ]; then
+              echo "git ls-remote failed with exit code ${rc}" >&2
+              exit "${rc}"
+            fi
+            # First run: create a clean branch that only contains the manifests.
+            git checkout --orphan deploy
+            git rm -rf .
+          fi
+
+          # The deploy branch is generated from main, so mirror deploy/
+          # instead of merging changes. Remove files deleted on main as well.
+          rm -rf deploy
+          git checkout "${SOURCE_SHA}" -- deploy
+
+          pinned_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          short_sha="$(printf '%s' "$SOURCE_SHA" | cut -c1-12)"
+          provenance="pinned ${pinned_at}: commit ${short_sha} on branch main"
+
+          python3 - "${kustomization}" "${IMAGE_DIGEST}" "${provenance}" <<'PY'
+          import re
+          import sys
+
+          path, digest, provenance = sys.argv[1], sys.argv[2], sys.argv[3]
+          lines = open(path, encoding="utf-8").read().splitlines()
+          hits = [i for i, line in enumerate(lines) if re.match(r"^\s+(?:newTag|digest):", line)]
+          if len(hits) != 1:
+              sys.exit(f"expected exactly one newTag/digest line in {path}, found {len(hits)}")
+          idx = hits[0]
+          indent, value = re.match(r"^(\s+)(?:newTag|digest):\s*(.*)$", lines[idx]).groups()
+          if value.strip() == digest:
+              print("already pinned to", digest)
+          else:
+              out = lines[:idx]
+              while out and out[-1].strip().startswith("# pinned "):
+                  out.pop()
+              out.append(f"{indent}# {provenance}")
+              out.append(f"{indent}digest: {digest}")
+              out.extend(lines[idx + 1:])
+              open(path, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
+          PY
+
+          grep -F "digest: ${IMAGE_DIGEST}" "${kustomization}"
+          grep -F "# pinned " "${kustomization}"
+
+          git add -A deploy
+          if git diff --cached --quiet; then
+            echo "deploy branch already uses ${IMAGE_DIGEST}"
+            exit 0
+          fi
+
+          git commit -m "deploy: pin ${IMAGE_DIGEST} [skip ci]"
+          git push --force origin deploy

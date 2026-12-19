@@ -3,6 +3,13 @@ kind: Application
 metadata:
   name: ollama-bridge
   namespace: argocd
+  labels:
+    app.kubernetes.io/name: ollama-bridge
+    app.kubernetes.io/part-of: k8s-lain
+    homelab.example.com/exposure: internal
+    homelab.example.com/interface: api
+    homelab.example.com/state: stateless
+    homelab.example.com/category: dev
 spec:
   project: default
   source:

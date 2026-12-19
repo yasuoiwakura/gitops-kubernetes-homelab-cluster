@@ -3,6 +3,13 @@ kind: Application
 metadata:
   name: apisix
   namespace: argocd
+  labels:
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/part-of: lain-k3s-draft
+    homelab.example.com/exposure: internal
+    homelab.example.com/interface: api
+    homelab.example.com/state: stateful
+    homelab.example.com/category: infra
 spec:
   project: default
   source:

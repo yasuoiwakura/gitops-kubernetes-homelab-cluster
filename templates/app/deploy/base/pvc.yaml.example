@@ -1,0 +1,18 @@
+# Optional persistent volume. To use:
+#   1. Copy to pvc.yaml and add "- pvc.yaml" under resources: in
+#      deploy/base/kustomization.yaml.
+#   2. Uncomment the data volumeMount and volume in deployment.yaml.
+#   3. Keep strategy: Recreate (RWO volume, usually SQLite/singleton).
+#   4. Migrating Docker data on vps25: k8s-apps/provision/migrate-docker-volume.sh.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: __APP__-data
+  labels:
+    app.kubernetes.io/name: __APP__
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

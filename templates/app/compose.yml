@@ -1,0 +1,21 @@
+# Optional local/dev reference for plain Docker images.
+# ArgoCD/Kubernetes do NOT apply this file. It documents the same image,
+# ports, env and volumes so the manifests can be derived consistently.
+services:
+  __APP__:
+    # cr.example.com is the vps25 pull host; remote value: Gitea variable
+    # REGISTRY_PULL_HOST (authoritative, may change remotely).
+    image: cr.example.com/__OWNER__/__REPO__:1.0.0
+    # Non-secret defaults first; .env (copy of .env.example) overrides/adds
+    # local secrets and is never committed.
+    env_file:
+      - path: deploy/base/.env.gitops
+      - path: .env
+        required: false
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    # volumes:
+    #   - __APP__-data:/data
+# volumes:
+#   __APP__-data: {}

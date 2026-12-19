@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Standard: the cluster root app owns the Namespace in k8s-apps
+# (argocd/<cluster>/namespaces/<namespace>.yaml, template
+# templates/namespaces/namespace.yaml). App manifests stay namespace-neutral:
+# ArgoCD destination.namespace supplies the instance namespace, so the same
+# app repo can be deployed into multiple namespaces without competing
+# Namespace objects. Optional explicit exception only: copy
+# namespace-app-owned.yaml.example here as namespace.yaml and add it below
+# (see templates/namespaces/README.md).
+resources:
+  - deployment.yaml
+  - service.yaml
+# Optional resources (copy from *.example, add here):
+#   - pvc.yaml
+#   - ingress.yaml
+configMapGenerator:
+  - name: __APP__-config
+    envs:
+      - .env.gitops
+generatorOptions:
+  # Stable ConfigMap name so envFrom.configMapRef stays simple. ArgoCD updates
+  # the ConfigMap on sync; running pods pick up env changes only after a
+  # rollout restart (see templates/app/README.md).
+  disableNameSuffixHash: true

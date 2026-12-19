@@ -1,0 +1,150 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: compass
+  labels:
+    app.kubernetes.io/name: compass
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: compass
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: compass
+    spec:
+      serviceAccountName: compass
+      automountServiceAccountToken: true
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: compass
+          image: adinhodovic/compass:0.14.1
+          imagePullPolicy: IfNotPresent
+          # Required Secret: compass-fed-auth (key: password = the plain
+          # password for basic-auth user "fed", e.g. from:
+          #   ./tools/genkey-caddy-basicauth.sh -u fed
+          # Without it the pod stays in CreateContainerConfigError.
+          # Create/update (password prompt, not in shell history):
+          #   read -rsp 'Password for fed: ' COMPASS_FED_PASSWORD; echo
+          #   kubectl -n compass create secret generic compass-fed-auth \
+          #     --dry-run=client -o yaml \
+          #     --from-literal=password="$COMPASS_FED_PASSWORD" | kubectl apply -f -
+          #   unset COMPASS_FED_PASSWORD
+          #   kubectl -n compass rollout restart deploy/compass
+          env:
+            - name: COMPASS_FED_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: compass-fed-auth
+                  key: password
+          # Build the Basic Authorization header (user fed) only in memory.
+          command:
+            - "/bin/sh"
+            - "-c"
+          args:
+            - |
+              export COMPASS_FED_AUTHORIZATION="Basic $(printf 'fed:%s' "$COMPASS_FED_PASSWORD" | base64 | tr -d '\r\n')"
+              exec /app/compass -c /etc/compass/compass.yaml
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/compass
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+
+        # Read-only Docker API subset for Compass; the raw host socket never reaches Compass.
+        # vps25 is single-node, so the socket is node-local.
+        - name: docker-socket-proxy
+          image: tecnativa/docker-socket-proxy:3.4
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: CONTAINERS
+              value: "1"
+            - name: INFO
+              value: "1"
+            - name: VERSION
+              value: "1"
+            - name: PING
+              value: "1"
+            - name: EVENTS
+              value: "0"
+            - name: POST
+              value: "0"
+          ports:
+            - name: docker-api
+              containerPort: 2375
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: docker-socket
+              mountPath: /var/run/docker.sock
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: compass-config
+        - name: docker-socket
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi

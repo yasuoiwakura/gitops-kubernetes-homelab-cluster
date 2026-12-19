@@ -3,6 +3,13 @@ kind: Application
 metadata:
   name: nginx-gateway-fabric
   namespace: argocd
+  labels:
+    app.kubernetes.io/name: nginx-gateway-fabric
+    app.kubernetes.io/part-of: k8s-lain
+    homelab.example.com/exposure: internal
+    homelab.example.com/interface: worker
+    homelab.example.com/state: stateless
+    homelab.example.com/category: infra
   annotations:
     argocd.argoproj.io/sync-wave: "0"
 spec:

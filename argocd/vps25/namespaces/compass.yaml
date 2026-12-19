@@ -1,0 +1,17 @@
+# Root-app-owned Namespace for Compass.
+# The central manifests in base/compass are namespace-neutral; ArgoCD
+# destination.namespace compass assigns the workloads to this namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: compass
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/name: compass
+    # docker-socket-proxy needs hostPath: /var/run/docker.sock, which baseline blocks.
+    # Accept explicitly; audit/warn stay at baseline for visibility.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline

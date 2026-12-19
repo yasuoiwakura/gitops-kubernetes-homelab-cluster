@@ -1,0 +1,40 @@
+# ArgoCD Application – app-owned repository (CI publishes `deploy`).
+# Copy to k8s-apps/argocd/<cluster>/<app>.yaml and replace placeholders.
+# Namespace ownership, optional spec.info and patches: ./README.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: __APP__
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: __APP__
+    app.kubernetes.io/part-of: __CLUSTER__
+    # UI filter taxonomy: replace prefix with your own domain, pick values from
+    # the allowed sets documented in ./README.md (ArgoCD labels).
+    homelab.example.com/exposure: __EXPOSURE__    # public | internal | cluster-only
+    homelab.example.com/interface: __INTERFACE__  # web | api | worker | datastore | config
+    homelab.example.com/state: __STATE__          # stateful | stateless
+    homelab.example.com/category: __CATEGORY__    # infra | dev | admin | personal
+  # annotations:
+  #   argocd.argoproj.io/sync-wave: "-1"   # only when sync order matters
+spec:
+  project: default
+  source:
+    # Private Gitea over SSH (covered by the argocd namespace machine-user
+    # repo-creds Secret) or public GitHub over HTTPS (anonymous). See
+    # ../../secrets/README.md for the credential setup and error pattern.
+    repoURL: ssh://git@__GIT_HOST__:222/__OWNER__/__REPO__.git
+    path: deploy/overlays/__CLUSTER__
+    targetRevision: deploy
+  destination:
+    server: https://kubernetes.default.svc
+    # Root app owns the Namespace (argocd/<cluster>/namespaces); this assigns
+    # the instance namespace to the namespace-neutral manifests. No
+    # CreateNamespace=true: a missing central Namespace fails loudly instead of
+    # creating an unlabeled namespace. Optional app-owned exception:
+    # templates/namespaces/README.md.
+    namespace: __NAMESPACE__
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
